@@ -31,7 +31,7 @@ jobs:
         with:
           version: "2026-11-14"
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - run: pip install "fvlint @ git+https://github.com/tm-treehouse/fvlint@v0.3.2"
+      - run: pip install "fvlint @ git+https://github.com/tm-treehouse/fvlint@v0.8.0"
       - run: fvlint/run.sh ${{ matrix.config }}
       - name: Summary
         if: always()

@@ -4,11 +4,12 @@
 
 This fork of PicoRV32 shows how [fvlint](https://github.com/tm-treehouse/fvlint)
 fits into an existing RTL project. fvlint finds counters, `case` statements,
-part-selects, memories and state machines in the RTL and proves a small, local
-property about each one: a counter never wraps, the items of a
-`parallel_case` never overlap, an address stays inside its memory, every
-state of an FSM is reachable. Every check runs on its own slice of the design,
-so all 74 checks on PicoRV32 take about four minutes on two cores.
+part-selects, memories, bus handshakes and state machines in the RTL and
+proves a small, local property about each one: a counter never wraps, the
+items of a `parallel_case` never overlap, an address stays inside its memory,
+a memory request stays put until it is accepted, every state of an FSM is
+reachable. Every check runs on its own slice of the design, so the 38 checks
+on PicoRV32 take about a minute on two cores.
 
 It complements the [riscv-formal](https://github.com/YosysHQ/riscv-formal)
 job in `.github/workflows/ci.yml` rather than replacing it. riscv-formal
@@ -33,9 +34,9 @@ fvlint needs Python 3.11+, Yosys, SymbiYosys and a solver. The
 all. Without it, the `yowasp` extra installs a pip-only toolchain (slower):
 
 ```sh
-pip install "fvlint @ git+https://github.com/tm-treehouse/fvlint@v0.3.2"
+pip install "fvlint @ git+https://github.com/tm-treehouse/fvlint@v0.8.0"
 # or, with no OSS CAD Suite:
-pip install "fvlint[yowasp] @ git+https://github.com/tm-treehouse/fvlint@v0.3.2"
+pip install "fvlint[yowasp] @ git+https://github.com/tm-treehouse/fvlint@v0.8.0"
 
 fvlint/run.sh                  # every configuration
 fvlint/run.sh default spimemio # just these
@@ -54,10 +55,14 @@ their own:
 
 | Config | Top | What it covers | Checks | Waived | Time (2 cores) |
 |---|---|---|---|---|---|
-| `default` | `picorv32` | the core as shipped | 74 | 15 | 1.5 min |
-| `irq` | `picorv32` | `ENABLE_IRQ`, q registers, the IRQ timer, and the single-port register file (`ENABLE_REGS_DUALPORT=0`, which adds the LD_RS2 state) | 71 | 7 | 2 min |
+| `default` | `picorv32` | the core as shipped | 38 | 7 | 1 min |
+| `irq` | `picorv32` | `ENABLE_IRQ`, q registers, the IRQ timer, and the single-port register file (`ENABLE_REGS_DUALPORT=0`, which adds the LD_RS2 state) | 39 | 6 | 1 min |
 | `simpleuart` | `simpleuart` | PicoSoC's UART | 6 | 4 | seconds |
 | `spimemio` | `spimemio` | PicoSoC's SPI flash controller | 3 | 1 | seconds |
+
+Several checks are settled without a proof and reported as `INFO`: the
+`case` statements inside a state the FSM never enters, `full_case` pragmas on
+signals first set to `'x`, a free-running counter.
 
 Waived checks are skipped rather than proved, which is why the times are
 short. To see whether a waiver is still needed, run fvlint on that
@@ -89,10 +94,22 @@ instruction. That makes no difference to these checks.
 ### Logic the default parameters switch off
 
 With the default `ENABLE_REGS_DUALPORT=1`, nothing ever enters the LD_RS2
-state (`fsm_unreachable:cpu_state=8'b00010000`), so the four checks of the
-`case` inside it are `VACUOUS`. With `ENABLE_IRQ=0`, the IRQ timer never
-counts down (`counter_underflow:timer`, `timer#1`). All of these are waived
-in `default` and checked in `irq`, where they are proven.
+state (`fsm_unreachable:cpu_state=8'b00010000`, waived). fvlint sees that the
+`case` inside it is dead and reports it as `INFO` rather than proving it.
+With `ENABLE_IRQ=0`, the IRQ timer isn't a counter fvlint checks at all. The
+`irq` configuration checks both, and they are proven there.
+
+With `ENABLE_PCPI`, `ENABLE_MUL` and `ENABLE_DIV` all 0, the co-processor
+interface is unused: `pcpi_valid` never rises, so its handshake check can't
+see anything (`VACUOUS`) and is waived in both configurations.
+
+### The memory interface keeps its requests
+
+`handshake:mem_valid` is proven in `default` and `irq`: once `mem_valid` is
+high, it stays high, with `mem_addr`, `mem_wdata`, `mem_wstrb` and
+`mem_instr` unchanged, until `mem_ready`. The look-ahead outputs
+(`mem_la_read`, `mem_la_addr`, ...) are a separate interface, meaningful in
+the cycle before `mem_valid`, and are not part of the request.
 
 ### `full_case` on signals already set to `'x`
 
@@ -102,7 +119,8 @@ assigns the signal matches, because synthesis may then produce any value
 while simulation keeps the value from before the `case`. Here every such
 signal is first set to `'x` (`alu_out_0 = 'bx;`, `reg_out <= 'bx;`,
 `reg_sh <= 'bx;`, and `next_irq_pending` when `ENABLE_IRQ=0`). Simulation
-and synthesis agree that the value is a don't-care, so these are waived.
+and synthesis agree that the value is a don't-care. fvlint reports most of
+them as `INFO`; `alu_out_0` and `alu_out_q` are waived.
 
 ### An overlap nobody sees
 
