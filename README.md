@@ -5,8 +5,8 @@ fvlint showcase: formal lint on PicoRV32
 
 This repository shows [fvlint](https://github.com/tm-treehouse/fvlint) at work on
 real, widely used RTL. fvlint is a lightweight formal lint tool: it finds the
-counters, `case` statements, part-selects, memories and state machines in a
-design and proves a small, local property about each one. Every check runs on
+counters, `case` statements, part-selects, memories, bus handshakes and
+state machines in a design and proves a small, local property about each one. Every check runs on
 its own slice of the design, so a whole CPU core is checked in minutes, and
 each finding points at the RTL line where something can go wrong.
 
@@ -21,7 +21,7 @@ fvlint needs Python 3.11+, Yosys, SymbiYosys and an SMT solver; the
 [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build) has them all.
 
 ```sh
-pip install "fvlint @ git+https://github.com/tm-treehouse/fvlint@v0.3.2"
+pip install "fvlint @ git+https://github.com/tm-treehouse/fvlint@v0.8.0"
 fvlint/run.sh                  # every configuration
 fvlint/run.sh default irq      # just these
 ```
@@ -34,8 +34,8 @@ for every counterexample). The script exits non-zero on any `FAIL`, `ERROR` or
 
 | Config | Top | Covers | Checks | Waived |
 |---|---|---|---|---|
-| `default` | `picorv32` | the core as shipped | 74 | 15 |
-| `irq` | `picorv32` | IRQ controller, q registers, IRQ timer, single-port register file | 71 | 7 |
+| `default` | `picorv32` | the core as shipped | 38 | 7 |
+| `irq` | `picorv32` | IRQ controller, q registers, IRQ timer, single-port register file | 39 | 6 |
 | `simpleuart` | `simpleuart` | PicoSoC's UART | 6 | 4 |
 | `spimemio` | `spimemio` | PicoSoC's SPI flash controller | 3 | 1 |
 
@@ -49,8 +49,9 @@ Every waiver was traced back to the RTL and is recorded, with its reason, in
   `cpuregs[48]` of a 36-entry register file. fvlint reports it as a failed
   memory-address check with a counterexample trace.
 * **Logic the default parameters switch off**, such as the LD_RS2 state and the
-  IRQ timer, reported as unreachable or vacuous and then proven in the `irq`
-  configuration.
+  IRQ timer, recognized as dead and then proven in the `irq` configuration.
+* **The memory interface keeps its requests:** `mem_valid` stays high, with
+  its address and write data unchanged, until `mem_ready`.
 * **Design intent made explicit:** the TRAP state, a wrapping prefetch address
   in `spimemio`, and `full_case` statements whose signals are already `'x`.
 
